@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:">
+<title>Plotframe • Offline visual studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eeeee9;color:#172533;font:16px 'Segoe UI',system-ui,sans-serif}main{max-width:1320px;padding:26px 42px;margin:auto}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:16px}header{padding-bottom:21px;border-bottom:1px solid #c5cbc8}strong{font-size:23px;letter-spacing:-1px}strong b{display:inline-block;width:29px;height:23px;vertical-align:middle;transform:skew(-18deg);background:repeating-linear-gradient(90deg,#172533 0 7px,transparent 7px 10px);margin:-4px 10px 0 3px}
+small,label,.mono{font:600 12px/1.5 Consolas,monospace;letter-spacing:1.2px;text-transform:uppercase}
+h1{font-size:clamp(34px,4vw,56px);margin:28px 0 5px;letter-spacing:-.055em;line-height:1.12}p{margin:8px 0 20px;color:#515d66}.grid{display:grid;grid-template-columns:288px 1fr;gap:24px;margin:26px 0}aside{background:white;padding:20px;border-radius:18px}label{display:block;margin:0 0 7px}input,textarea,button{border:1px solid #cdd2d2;padding:11px;border-radius:9px;font:inherit;color:inherit;background:white}textarea,input{width:100%;margin-bottom:15px}textarea{font:15px/1.65 Consolas,monospace;resize:vertical;height:179px;white-space:pre}input:focus,textarea:focus{outline:2px solid #078474}button{font-weight:600;cursor:pointer;font-size:14px;padding:10px 14px}button:hover{border-color:#172533}#save{background:#172533;color:white}#save:disabled{opacity:.5;cursor:default}#error{color:#a42132;font-size:14px}#chart{width:100%;display:block;border-radius:17px}footer{padding:16px 0}#swatches{display:flex;gap:7px}#swatches button{width:30px;height:30px;border-radius:50%;padding:0;border:3px solid white}#swatches [aria-pressed=true]{outline:2px solid #172533}.tools{display:flex;gap:8px;flex-wrap:wrap}.note{font-size:13px;color:#52606a}a{color:inherit}
+@media(max-width:860px){main{padding:20px}.grid{grid-template-columns:1fr}aside{order:2}footer{flex-wrap:wrap}header small{font-size:10px}}
+@media(min-width:861px) and (max-height:800px){main>.note{display:none}main{padding:14px 42px}header{padding-bottom:12px}h1{font-size:40px;margin:12px 0 3px}p{margin:0 0 9px}.grid{margin:12px 0 3px}footer{padding:10px 0}aside{padding:15px}}
+</style>
+<main>
+<header><strong><b></b>plotframe</strong><small>Local studio &nbsp; / &nbsp; No uploads</small></header>
+<h1 id="name"></h1><p id="tag"></p>
+<div class="grid"><aside>
+<label for="heading">Chart title</label><input id="heading" maxlength="32">
+<label id="cols" for="data"></label><textarea id="data" spellcheck="false"></textarea>
+<div class="row"><div id="swatches"></div><button id="reset">Reset</button></div>
+<div id="error" role="alert"></div></aside>
+<section><svg xmlns="http://www.w3.org/2000/svg" id="chart" viewBox="0 0 960 532" role="img" aria-label="Live chart preview"></svg>
+<footer><span class="note" id="help">Edit any row to update the chart.</span><div class="tools"><button id="play">↻ &nbsp;Replay</button><button id="save">Export SVG ↓</button></div></footer>
+</section></div><div class="note">Paste 1–6 rows of comma-separated data. The sample is fictional. Nothing leaves this browser.</div>
+</main>
+<script>
+'use strict';
+const spec={"name": "Runlines", "mode": "time", "code": "01   /   TIMELINE", "cols": "Task, start, end (seconds)", "count": 2, "title": "Parallel agent run", "example": ["Research,0,26", "Plan,12,34", "Write,34,67", "Verify,39,74", "Deliver,74,80"], "tag": "Plot overlapping jobs, see when each finishes and share the timeline as an SVG."};
+const $=id=>document.getElementById(id), svg=$('chart'), palettes=[['#142538','#7ce8cd','#ffbd87','#e5eff6','#91a6b7'],['#30204e','#dab6ff','#ffbb78','#fff3ff','#b7a3c8'],['#113c39','#e0f484','#ffaf90','#f4faef','#8db5ae']];
+let theme=0, frame=0;
+$('name').textContent=spec.name;$('tag').textContent=spec.tag;$('cols').textContent=spec.cols;
+function read(){
+ const lines=$('data').value.trim().split(/\r?\n/);
+ if(lines.length>6)throw Error('Use up to six rows.');
+ return lines.map((line,i)=>{
+  const [label,...values]=line.split(',').map(x=>x.trim());
+  if(!label||label.length>17||values.length!==spec.count||values.some(v=>!/^\d{1,5}(\.\d{1,2})?$/.test(v)))throw Error('Check row '+(i+1)+'. Use a short label and '+spec.count+' numeric field(s).');
+  const [a,b]=values.map(Number);
+  if(spec.mode==='time'&&b<=a)throw Error('End must follow start on row '+(i+1)+'.');
+  return {label,a,b};
+ });
+}
+function draw(t=1){
+ const [bg,ink,accent,white,mute]=palettes[theme];
+ const add=(type,props,content)=>{
+  const node=document.createElementNS(svg.namespaceURI,type);
+  for(const [key,v] of Object.entries(props))node.setAttribute(key,v);
+  if(content!==undefined)node.textContent=content; svg.appendChild(node);return node;
+ };
+ const rect=(x,y,width,height,fill,rx=0)=>add('rect',{x,y,width,height,fill,rx});
+ const label=(x,y,text,size=18,color=white,anchor='start',weight=500)=>{
+  const n=add('text',{x,y,fill:color,'font-size':size,'font-weight':weight,'text-anchor':anchor,'font-family':'Segoe UI,Arial,sans-serif'},text);
+  const bound=anchor==='end'?181:x===48&&y===93?850:x===48?182:650;
+  if(n.getComputedTextLength()>bound){n.setAttribute('textLength',bound);n.setAttribute('lengthAdjust','spacingAndGlyphs')}
+ };
+ let rows;
+ try{rows=read();if(!rows.some(r=>r.a||r.b))throw Error('Add a positive value.')}
+ catch(e){$('error').textContent=e.message;$('save').disabled=true;$('help').textContent='Last valid preview';return}
+ $('error').textContent='';$('save').disabled=false;$('help').textContent='Live preview · '+rows.length+' rows';
+ svg.replaceChildren();rect(0,0,960,532,bg,19);
+ label(48,43,spec.code,15,ink,'start',700);label(48,93,$('heading').value||spec.name,37,white,'start',650);
+ const max=Math.max(...rows.flatMap(r=>[r.a,r.b||0])),sum=rows.reduce((s,r)=>s+r.a,0);
+ const unit=spec.mode==='share'?sum:max;
+ const fmt=v=>Number(v.toFixed(2)).toLocaleString('en-US');
+ const group=spec.mode==='time'?fmt(max)+' s elapsed':spec.mode==='share'?fmt(sum)+' total':'Before  →  After';
+ label(912,43,group,16,white,'end',600);
+ for(let i=0;i<=4;i++){
+  const x=242+128*i;rect(x,134,1,328,'#ffffff23');
+  label(x,496,spec.mode==='share'?i*25+'%':fmt(unit*i/4),14,mute,'middle');
+ }
+ const pos=v=>242+512*v/unit;
+ rows.forEach(({label:key,a,b},i)=>{
+  const y=134+328/rows.length*(i+.5),f=1-Math.pow(1-Math.max(0,Math.min(1,(t-.075*i)*1.65)),3);
+  label(48,y+6,key,19,white);
+  if(spec.mode==='change'){
+   const tip=pos(a+(b-a)*f),c=b>=a?ink:accent;
+   rect(Math.min(tip,pos(a)),y-3,Math.abs(tip-pos(a)),6,c);
+   add('circle',{cx:pos(a),cy:y,r:7,fill:bg,stroke:white,'stroke-width':3});
+   add('circle',{cx:tip,cy:y,r:9,fill:c});
+   label(912,y+6,fmt(a)+' → '+fmt(b),17,white,'end');
+  }else{
+   const start=spec.mode==='time'?a:0,v=spec.mode==='time'?b-a:a;
+   rect(pos(start),y-13,512*v/unit*f,26,i%2?accent:ink,7);
+   label(912,y+6,spec.mode==='time'?fmt(v)+' s':fmt(100*a/sum)+'%',18,white,'end',600);
+  }
+ });
+}
+function showTheme(i){theme=i;[...$('swatches').children].forEach((b,n)=>b.setAttribute('aria-pressed',n===i));draw()}
+palettes.forEach((p,i)=>{const b=document.createElement('button');b.style.background=p[0];b.title=['Midnight','Iris','Pine'][i];b.setAttribute('aria-label',b.title);b.onclick=()=>showTheme(i);$('swatches').append(b)});
+function reset(){cancelAnimationFrame(frame);$('heading').value=spec.title;$('data').value=spec.example.join('\n');showTheme(0)}
+$('data').oninput=$('heading').oninput=()=>{cancelAnimationFrame(frame);draw()};
+$('reset').onclick=reset;
+$('play').onclick=()=>{cancelAnimationFrame(frame);const start=performance.now();function step(now){const t=(now-start)/1300;draw(t);if(t<1)frame=requestAnimationFrame(step)}frame=requestAnimationFrame(step)};
+$('save').onclick=()=>{cancelAnimationFrame(frame);draw();if($('save').disabled)return;
+ const link=document.createElement('a');link.download='plotframe.svg';link.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)};
+reset();
+</script></html>
